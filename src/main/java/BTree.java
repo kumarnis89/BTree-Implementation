@@ -228,5 +228,186 @@ public class BTree {
     public boolean searchInBTree(int key) {
         return search(root, key) != null;
     }
+
+    public void deleteFromBTree(int key){
+        deleteInBTree(this.root, key);
+
+        // if key has been moved or deleted and node has just one child,
+        // Make the child root
+        if(this.root.n==0 && !root.leaf){
+            this.root = this.root.children[0];
+        }
+    }
+
+    private void deleteInBTree(BTreeNode currentNode, int key) {
+        if(currentNode==null) return;
+        int i=0;
+        while(i<currentNode.n && currentNode.keys[i]<key){
+            i++;
+        }
+        // If key is part of current node, it can be leaf node or internal node
+        if(i<currentNode.n && currentNode.keys[i]==key){
+            if(currentNode.leaf){
+                deleteFromLeaf(currentNode,i);
+            }
+            else{
+                /*
+                delete the key from current internal node guaranteeing minimum degree
+                X.key(i) = key, so before we delete the ith key from X, we need to arrange the children
+                BTree gives us guarantee that X.ci and x.c(i+1) will have minimum (t-1) keys
+                So if left child has at least t keys, then we can replace the key to be deleted with left child predecessor
+                If left child has (t-1) keys and right child has at least t keys, then the key to be deleted can be replaced with
+                next successor from right child. recursively delete the predecessor/successor
+                */
+                if(currentNode.children[i].n>=t){
+                    // replace key to be deleted with predecessor
+                    int predecessor = getPredecessor(currentNode,i);
+                    currentNode.keys[i] = predecessor;
+                    deleteInBTree(currentNode.children[i], predecessor);
+                }
+                else if(currentNode.children[i+1].n>=t){
+                    //replace key to delete with successor
+                    int successor = getSuccessor(currentNode,i+1);
+                    currentNode.keys[i] = successor;
+                    deleteInBTree(currentNode.children[i+1], successor);
+                }
+                else{
+                    //if neither children has at least t keys means both have (t-1) keys
+                    // in this case merge currentNode.keys[i], children[i] and children[i+1] and then
+                    // delete key recursively.
+                    mergeNodes(currentNode,i);
+                    deleteInBTree(currentNode.children[i], key);
+                }
+            }
+        }
+        else{
+            //search arrives at an internal node that does not have key in it
+            //Before descending, make sure child has at least t keys
+            // We are descending into currentNode.children[i]
+            if(!currentNode.leaf && currentNode.children[i].n==t-1){
+                if(i>0 && currentNode.children[i-1].n>=t){
+                    borrowFromPreviousSibling(currentNode,i);
+                    deleteInBTree(currentNode.children[i], key);
+                }
+                else if(i<currentNode.n && currentNode.children[i+1].n>=t){
+                    borrowFromNextSibling(currentNode,i);
+                    deleteInBTree(currentNode.children[i], key);
+                }
+                else{
+                    // if there is no sibling with surplus keys, merge the node
+                    mergeNodes(currentNode,i);
+                    deleteInBTree(currentNode.children[i], key);
+                }
+            }
+            else{
+                //good to descend
+                deleteInBTree(currentNode.children[i], key);
+            }
+        }
+    }
+
+    private void borrowFromNextSibling(BTreeNode currentNode, int idx) {
+        BTreeNode child = currentNode.children[idx];
+        BTreeNode sibling = currentNode.children[idx+1];
+
+        //copy node from parent node and child from next sibling
+        child.keys[t-1] = currentNode.keys[idx];
+        if(!sibling.leaf) child.children[t] = sibling.children[0];
+        //Move one element from next sibling to the parent node
+        currentNode.keys[idx] = sibling.keys[0];
+        //shift all keys and children to left by 1 position
+        for(int i=0;i<sibling.n-1;i++){
+            sibling.keys[i] = sibling.keys[i+1];
+        }
+
+        if(!sibling.leaf){
+            for(int i=0;i<sibling.n;i++){
+                sibling.children[i] = sibling.children[i+1];
+            }
+        }
+
+        child.n++;
+        sibling.n--;
+    }
+
+    private void borrowFromPreviousSibling(BTreeNode currentNode, int idx) {
+        BTreeNode child = currentNode.children[idx];
+        BTreeNode sibling = currentNode.children[idx-1];
+
+        //shift all keys and children to the right by one position
+        for(int i=child.n;i>=0;i--){
+            child.keys[i+1] = child.keys[i];
+        }
+        if(!child.leaf){
+            for(int i=child.n+1;i>0;i--){
+                child.children[i] = child.children[i-1];
+            }
+        }
+
+        //copy one key from parent node and child from prev sibling
+        child.keys[0] = currentNode.keys[idx-1];
+        if(!child.leaf) child.children[0] = sibling.children[sibling.n];
+
+        //update key in parent node
+        currentNode.keys[idx-1] = sibling.keys[sibling.n-1];
+
+        child.n++;
+        sibling.n--;
+    }
+
+    private void mergeNodes(BTreeNode currentNode, int idx) {
+        BTreeNode child = currentNode.children[idx];
+        BTreeNode sibling = currentNode.children[idx+1];
+
+        child.keys[t-1] = currentNode.keys[idx];
+        // copy all keys from sibling node
+        for(int i=0;i<sibling.n;i++){
+            child.keys[i+t] = sibling.keys[i];
+        }
+        //copy all children from sibling if not a leaf node
+        if(!child.leaf){
+            for(int i=0;i<=sibling.n;i++){
+                child.children[t+i] = sibling.children[i];
+            }
+        }
+
+        //shift all the keys to the left by 1 position
+        for(int i=idx+1;i<currentNode.n;i++){
+            currentNode.keys[i-1] = currentNode.keys[i];
+        }
+
+        //shift children to the left by 1 position
+        for(int i=idx+2;i<=currentNode.n;i++){
+            currentNode.children[i-1] = currentNode.children[i];
+        }
+
+        child.n+= sibling.n+1;
+        currentNode.n--;
+    }
+
+    private int getSuccessor(BTreeNode currentNode, int i) {
+        BTreeNode curr = currentNode.children[i];
+        while(!curr.leaf){
+            curr = curr.children[0];
+        }
+        return curr.keys[0];
+    }
+
+    private int getPredecessor(BTreeNode currentNode, int i) {
+        BTreeNode curr = currentNode.children[i];
+        while(!curr.leaf){
+            curr = curr.children[curr.n];
+        }
+        return curr.keys[curr.n-1];
+    }
+
+    private void deleteFromLeaf(BTreeNode currentNode, int idx) {
+        int i = idx+1;
+        while(i<currentNode.n){
+            currentNode.keys[i-1] = currentNode.keys[i];
+            i++;
+        }
+        currentNode.n--;
+    }
 }
 
